@@ -1,0 +1,12 @@
+# Terraform working files and secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+*.tfvars.json
+!example.tfvars
+
+# Local files
+.env
+.DS_Store
