@@ -20,7 +20,11 @@ jobs:
         environment: [dev, staging, production]
     steps:
       - uses: actions/checkout@v4
+
       - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
@@ -36,7 +40,9 @@ jobs:
         run: |
           set +e
           terraform plan -no-color -input=false -detailed-exitcode > plan.txt 2>&1
-          echo "exitcode=$?" >> "$GITHUB_OUTPUT"
+          code=$?
+          echo "Plan exit code: $code"
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
           cat plan.txt
 
       - name: Open issue if drift found
