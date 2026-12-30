@@ -1,0 +1,69 @@
+name: Drift detection
+
+on:
+  workflow_dispatch:
+  # Uncomment when the environments are deployed:
+  # schedule:
+  #   - cron: "0 13 * * 1-5"
+
+permissions:
+  id-token: write
+  contents: read
+  issues: write
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, staging, production]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ca-central-1
+
+      - name: Init
+        working-directory: environments/${{ matrix.environment }}
+        run: terraform init -input=false
+
+      - name: Plan
+        id: plan
+        working-directory: environments/${{ matrix.environment }}
+        run: |
+          set +e
+          terraform plan -no-color -input=false -detailed-exitcode > plan.txt 2>&1
+          echo "exitcode=$?" >> "$GITHUB_OUTPUT"
+          cat plan.txt
+
+      - name: Open issue if drift found
+        if: steps.plan.outputs.exitcode == '2'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const env = '${{ matrix.environment }}';
+            const title = `Drift detected: ${env}`;
+            const plan = fs.readFileSync(`environments/${env}/plan.txt`, 'utf8');
+            const open = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open'
+            });
+            if (open.data.some(i => i.title === title)) {
+              core.info('Issue already open, skipping.');
+              return;
+            }
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title,
+              body: `The live **${env}** environment differs from the code.\n\n\`\`\`\n${plan.slice(-60000)}\n\`\`\``
+            });
+
+      - name: Fail if the plan errored
+        if: steps.plan.outputs.exitcode == '1'
+        run: exit 1
